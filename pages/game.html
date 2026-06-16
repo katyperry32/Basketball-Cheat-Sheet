@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pop-A-Shot Arcade</title>
+
+<style>
+body {
+    margin: 0;
+    height: 100vh;
+    background: linear-gradient(135deg, #111827, #1e3a8a);
+    font-family: Arial, sans-serif;
+    color: white;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.game {
+    text-align: center;
+}
+
+h1 {
+    font-size: 48px;
+    color: #facc15;
+    text-shadow: 3px 3px 0 #000;
+}
+
+.scoreboard {
+    display: flex;
+    justify-content: center;
+    gap: 15px;
+    margin-bottom: 15px;
+}
+
+.box {
+    background: #020617;
+    border: 3px solid #facc15;
+    border-radius: 15px;
+    padding: 12px 25px;
+    font-size: 22px;
+    font-weight: bold;
+}
+
+canvas {
+    background: #0f172a;
+    border: 8px solid #facc15;
+    border-radius: 25px;
+    box-shadow: 0 0 35px rgba(250,204,21,.6);
+}
+
+button {
+    margin-top: 18px;
+    padding: 14px 35px;
+    border: none;
+    border-radius: 999px;
+    background: #ef4444;
+    color: white;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #dc2626;
+    transform: scale(1.05);
+}
+
+p {
+    color: #e5e7eb;
+}
+</style>
+</head>
+
+<body>
+
+<div class="game">
+    <h1>🏀 Pop-A-Shot Arcade</h1>
+
+    <div class="scoreboard">
+        <div class="box">Score: <span id="score">0</span></div>
+        <div class="box">Time: <span id="time">60</span></div>
+        <div class="box">Best: <span id="best">0</span></div>
+    </div>
+
+    <canvas id="gameCanvas" width="850" height="520"></canvas>
+
+    <br>
+    <button onclick="startGame()">Start / Restart</button>
+
+    <p>Move your mouse to aim. Click or press SPACE to shoot. Balls keep coming!</p>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let score = 0;
+let time = 60;
+let best = localStorage.getItem("popBestScore") || 0;
+let playing = false;
+let timer;
+let balls = [];
+
+let mouseX = 425;
+let mouseY = 260;
+
+const scoreText = document.getElementById("score");
+const timeText = document.getElementById("time");
+const bestText = document.getElementById("best");
+
+bestText.textContent = best;
+
+const shooter = {
+    x: 425,
+    y: 460
+};
+
+const hoop = {
+    x: 372,
+    y: 170,
+    width: 105
+};
+
+canvas.addEventListener("mousemove", function(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouseX = e.clientX - rect.left;
+    mouseY = e.clientY - rect.top;
+});
+
+canvas.addEventListener("click", shoot);
+
+document.addEventListener("keydown", function(e) {
+    if (e.code === "Space") {
+        shoot();
+    }
+});
+
+function startGame() {
+    score = 0;
+    time = 60;
+    balls = [];
+    playing = true;
+
+    scoreText.textContent = score;
+    timeText.textContent = time;
+
+    clearInterval(timer);
+
+    timer = setInterval(function() {
+        time--;
+        timeText.textContent = time;
+
+        if (time <= 0) {
+            endGame();
+        }
+    }, 1000);
+
+    animate();
+}
+
+function shoot() {
+    if (!playing) return;
+
+    let dx = mouseX - shooter.x;
+    let dy = mouseY - shooter.y;
+
+    let distance = Math.sqrt(dx * dx + dy * dy);
+    if (distance < 20) return;
+
+    dx /= distance;
+    dy /= distance;
+
+    let power = Math.min(Math.max(distance / 20, 11), 18);
+
+    balls.push({
+        x: shooter.x,
+        y: shooter.y,
+        r: 18,
+        vx: dx * power,
+        vy: dy * power,
+        gravity: 0.35,
+        scored: false,
+        rimHit: false
+    });
+}
+
+function drawMachine() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, 850, 520);
+
+    // side rails
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 8;
+
+    ctx.beginPath();
+    ctx.moveTo(130, 520);
+    ctx.lineTo(300, 160);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(720, 520);
+    ctx.lineTo(550, 160);
+    ctx.stroke();
+
+    // ramp
+    ctx.fillStyle = "#1e293b";
+    ctx.beginPath();
+    ctx.moveTo(130, 520);
+    ctx.lineTo(720, 520);
+    ctx.lineTo(560, 260);
+    ctx.lineTo(290, 260);
+    ctx.closePath();
+    ctx.fill();
+
+    // ramp lines
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 3;
+
+    for (let x = 210; x <= 640; x += 70) {
+        ctx.beginPath();
+        ctx.moveTo(x, 520);
+        ctx.lineTo(425, 260);
+        ctx.stroke();
+    }
+
+    // backboard
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(315, 70, 220, 135);
+
+    ctx.strokeStyle = "#020617";
+    ctx.lineWidth = 5;
+    ctx.strokeRect(315, 70, 220, 135);
+
+    // target square
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(385, 110, 80, 50);
+
+    // rim
+    ctx.strokeStyle = "#f97316";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.ellipse(
+        hoop.x + hoop.width / 2,
+        hoop.y,
+        hoop.width / 2,
+        15,
+        0,
+        0,
+        Math.PI * 2
+    );
+    ctx.stroke();
+
+    // net
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+
+    for (let i = 0; i <= 7; i++) {
+        ctx.beginPath();
+        ctx.moveTo(hoop.x + i * 15, hoop.y + 10);
+        ctx.lineTo(hoop.x + 20 + i * 8, hoop.y + 75);
+        ctx.stroke();
+    }
+
+    // launcher spot
+    ctx.fillStyle = "#020617";
+    ctx.beginPath();
+    ctx.arc(shooter.x, shooter.y, 45, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+}
+
+function drawAimArrow() {
+    if (!playing) return;
+
+    let dx = mouseX - shooter.x;
+    let dy = mouseY - shooter.y;
+
+    let distance = Math.sqrt(dx * dx + dy * dy);
+    if (distance < 20) return;
+
+    let angle = Math.atan2(dy, dx);
+    let arrowLength = Math.min(distance, 160);
+
+    let endX = shooter.x + Math.cos(angle) * arrowLength;
+    let endY = shooter.y + Math.sin(angle) * arrowLength;
+
+    ctx.strokeStyle = "#22c55e";
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+
+    ctx.beginPath();
+    ctx.moveTo(shooter.x, shooter.y);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#22c55e";
+    ctx.beginPath();
+    ctx.moveTo(endX, endY);
+    ctx.lineTo(
+        endX - 22 * Math.cos(angle - Math.PI / 6),
+        endY - 22 * Math.sin(angle - Math.PI / 6)
+    );
+    ctx.lineTo(
+        endX - 22 * Math.cos(angle + Math.PI / 6),
+        endY - 22 * Math.sin(angle + Math.PI / 6)
+    );
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.lineCap = "butt";
+}
+
+function drawBasketball(x, y, r) {
+    ctx.fillStyle = "#f97316";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#7c2d12";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x - r, y);
+    ctx.lineTo(x + r, y);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x, y + r);
+    ctx.stroke();
+}
+
+function updateBalls() {
+    for (let i = balls.length - 1; i >= 0; i--) {
+        let ball = balls[i];
+
+        ball.x += ball.vx;
+        ball.y += ball.vy;
+        ball.vy += ball.gravity;
+
+        if (
+            !ball.scored &&
+            ball.x > hoop.x - 10 &&
+            ball.x < hoop.x + hoop.width + 10 &&
+            ball.y > hoop.y - 15 &&
+            ball.y < hoop.y + 65 &&
+            ball.vy > 0
+        ) {
+            score++;
+            scoreText.textContent = score;
+            ball.scored = true;
+        }
+
+        if (
+            !ball.scored &&
+            !ball.rimHit &&
+            ball.x > hoop.x - 25 &&
+            ball.x < hoop.x + hoop.width + 25 &&
+            ball.y > hoop.y - 25 &&
+            ball.y < hoop.y + 25
+        ) {
+            ball.rimHit = true;
+            ball.vx *= -0.35;
+            ball.vy = -5;
+        }
+
+        if (ball.y > 560 || ball.x < -60 || ball.x > 910) {
+            balls.splice(i, 1);
+        }
+    }
+}
+
+function drawBalls() {
+    drawBasketball(shooter.x, shooter.y, 18);
+
+    for (let ball of balls) {
+        drawBasketball(ball.x, ball.y, ball.r);
+    }
+}
+
+function animate() {
+    drawMachine();
+    drawAimArrow();
+    updateBalls();
+    drawBalls();
+
+    if (playing) {
+        requestAnimationFrame(animate);
+    }
+}
+
+function endGame() {
+    playing = false;
+    clearInterval(timer);
+
+    if (score > best) {
+        best = score;
+        localStorage.setItem("popBestScore", best);
+        bestText.textContent = best;
+    }
+
+    drawMachine();
+
+    ctx.fillStyle = "rgba(0,0,0,.75)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "white";
+    ctx.font = "bold 52px Arial";
+    ctx.fillText("Time's Up!", 425, 190);
+
+    ctx.font = "bold 34px Arial";
+    ctx.fillText("Final Score: " + score, 425, 255);
+    ctx.fillText("Best Score: " + best, 425, 310);
+
+    ctx.font = "22px Arial";
+    ctx.fillText("Click Start / Restart to play again", 425, 370);
+
+    ctx.textAlign = "left";
+}
+
+drawMachine();
+drawAimArrow();
+drawBalls();
+</script>
+
+</body>
+</html>
